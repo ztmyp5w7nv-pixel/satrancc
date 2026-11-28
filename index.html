@@ -1,0 +1,1352 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kraliyet Satrancı — Çevrimiçi Arena</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0c0e12;
+      --card-bg: rgba(23, 27, 34, 0.78);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --sq-light: #e8e2d5;
+      --sq-dark: #7d9475;
+      --sq-selected: rgba(245, 197, 66, 0.55);
+      --sq-last-move: rgba(245, 197, 66, 0.32);
+      --sq-ai-hint: rgba(56, 189, 248, 0.45);
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: var(--bg-dark);
+      background-image:
+        radial-gradient(at 15% 15%, rgba(125, 148, 117, 0.14) 0px, transparent 50%),
+        radial-gradient(at 85% 85%, rgba(217, 160, 91, 0.10) 0px, transparent 50%);
+      color: #f3f4f6;
+      min-height: 100vh;
+      overflow-x: hidden;
+      user-select: none;
+    }
+
+    .glass-panel {
+      background: var(--card-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 20px 45px -15px rgba(0, 0, 0, 0.65);
+    }
+
+    .chess-board {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      aspect-ratio: 1 / 1;
+      width: 100%;
+      max-width: min(88vw, 560px);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255,255,255,0.1);
+    }
+
+    .square {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    .square.light { background-color: var(--sq-light); }
+    .square.dark { background-color: var(--sq-dark); }
+
+    .square.selected::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--sq-selected);
+      pointer-events: none;
+    }
+
+    .square.last-move::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--sq-last-move);
+      pointer-events: none;
+    }
+
+    .square.ai-hint {
+      box-shadow: inset 0 0 0 4px #38bdf8;
+      background-color: rgba(56, 189, 248, 0.35) !important;
+    }
+
+    .square.in-check {
+      background: radial-gradient(circle, rgba(239, 68, 68, 0.85) 0%, rgba(185, 28, 28, 0.65) 100%) !important;
+    }
+
+    .legal-dot {
+      width: 28%;
+      height: 28%;
+      border-radius: 9999px;
+      background-color: rgba(15, 23, 42, 0.28);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .legal-capture {
+      position: absolute;
+      inset: 6%;
+      border-radius: 9999px;
+      border: 4px solid rgba(15, 23, 42, 0.32);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .piece-svg {
+      width: 82%;
+      height: 82%;
+      z-index: 3;
+      pointer-events: none;
+      filter: drop-shadow(0 3px 4px rgba(0,0,0,0.35));
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .square:hover .piece-svg {
+      transform: translateY(-2px) scale(1.04);
+    }
+
+    .coord-rank {
+      position: absolute;
+      top: 2px;
+      left: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      opacity: 0.75;
+      pointer-events: none;
+    }
+
+    .coord-file {
+      position: absolute;
+      bottom: 2px;
+      right: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      opacity: 0.75;
+      pointer-events: none;
+    }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.28); }
+
+    @keyframes pulse-subtle {
+      0%, 100% { opacity: 0.45; }
+      50% { opacity: 1; }
+    }
+    .stealth-active-dot {
+      animation: pulse-subtle 2.2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+  <!-- Top Navbar -->
+  <header class="w-full border-b border-white/10 bg-black/30 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-slate-950 font-black text-xl shadow-lg shadow-amber-500/20">
+          ♞
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            Kraliyet Satrancı
+            <!-- Stealth AI Secret Trigger: Clicking this small status dot or pressing Shift+A toggles the hidden AI drawer -->
+            <button id="secretTriggerDot" title="Sunucu Durumu" class="w-2.5 h-2.5 rounded-full bg-emerald-400/80 hover:scale-125 transition-transform focus:outline-none ml-0.5"></button>
+          </h1>
+          <p class="text-[11px] text-slate-400 hidden sm:block">Gerçek Zamanlı Özel Arena</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div id="roomBadge" class="hidden items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-mono">
+          <span class="text-slate-400">ODA:</span>
+          <span id="roomCodeDisplay" class="font-bold text-amber-400 tracking-wider">------</span>
+          <button id="copyRoomBtn" class="ml-1 text-slate-300 hover:text-white transition" title="Kodu Kopyala">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+          </button>
+        </div>
+
+        <button id="leaveRoomBtn" class="hidden px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/20 text-xs font-semibold transition">
+          Odadan Çık
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Notification Box -->
+  <div id="toastBox" class="fixed bottom-5 right-5 z-50 pointer-events-none flex flex-col gap-2 max-w-xs w-full"></div>
+
+  <!-- MAIN CONTAINER -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6 flex flex-col items-center justify-center">
+
+    <!-- LOBBY VIEW -->
+    <section id="lobbyView" class="w-full max-w-md glass-panel rounded-2xl p-6 sm:p-8 space-y-6">
+      <div class="text-center space-y-1.5">
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-medium mb-1">
+          <span>⚡</span> Anında Arkadaşınla Oyna
+        </div>
+        <h2 class="text-2xl font-extrabold text-white tracking-tight">Masa Kur veya Katıl</h2>
+        <p class="text-sm text-slate-400">Oda kodunu arkadaşına gönder, saniyeler içinde maça başla.</p>
+      </div>
+
+      <div class="space-y-3">
+        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400">Oyuncu Adın</label>
+        <input id="playerNameInput" type="text" maxlength="18" placeholder="Örn: BüyükUsta"
+          class="w-full px-4 py-3 rounded-xl bg-black/40 border border-white/10 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-amber-400/60 transition" />
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 pt-1">
+        <button id="createRoomBtn"
+          class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 transition transform active:scale-[0.99] flex items-center justify-center gap-2">
+          <span>👑</span> Yeni Oda Oluştur (Beyaz)
+        </button>
+
+        <div class="relative flex py-1 items-center">
+          <div class="flex-grow border-t border-white/10"></div>
+          <span class="flex-shrink mx-3 text-xs text-slate-500 uppercase font-semibold">veya</span>
+          <div class="flex-grow border-t border-white/10"></div>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="joinCodeInput" type="text" maxlength="6" placeholder="ODA KODU"
+            class="w-1/2 px-4 py-3 rounded-xl bg-black/40 border border-white/10 text-white placeholder-slate-500 text-sm font-mono uppercase tracking-widest text-center focus:outline-none focus:border-emerald-400/60 transition" />
+          <button id="joinRoomBtn"
+            class="w-1/2 py-3 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-sm border border-white/10 transition active:scale-[0.99]">
+            Odaya Katıl
+          </button>
+        </div>
+      </div>
+
+      <div class="pt-2 border-t border-white/5 flex items-center justify-between text-[11px] text-slate-500">
+        <span>Ücretsiz Çevrimiçi Sunucu</span>
+        <button id="localPracticeBtn" class="text-slate-400 hover:text-amber-300 underline underline-offset-2 transition">
+          Tek Cihazda Test Et
+        </button>
+      </div>
+    </section>
+
+    <!-- GAME VIEW -->
+    <section id="gameView" class="hidden w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- Left / Center: Board Column (7 cols) -->
+      <div class="lg:col-span-7 flex flex-col items-center w-full space-y-3">
+
+        <!-- Opponent Bar -->
+        <div class="w-full max-w-[min(88vw,560px)] glass-panel rounded-xl px-4 py-2.5 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div id="opponentAvatar" class="w-8 h-8 rounded-lg bg-slate-800 border border-white/10 flex items-center justify-center font-bold text-sm text-slate-300">
+              ?
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <span id="opponentName" class="text-sm font-bold text-white">Rakip Bekleniyor...</span>
+                <span id="opponentStatusBadge" class="w-2 h-2 rounded-full bg-amber-400"></span>
+              </div>
+              <div id="opponentCaptured" class="flex items-center gap-0.5 text-xs text-slate-400 h-4"></div>
+            </div>
+          </div>
+          <div id="opponentTurnIndicator" class="hidden px-2.5 py-1 rounded-lg bg-white/10 text-xs font-semibold text-slate-300">
+            Düşünüyor...
+          </div>
+        </div>
+
+        <!-- Chess Board -->
+        <div id="chessBoard" class="chess-board"></div>
+
+        <!-- Self Bar -->
+        <div class="w-full max-w-[min(88vw,560px)] glass-panel rounded-xl px-4 py-2.5 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div id="selfAvatar" class="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/30 flex items-center justify-center font-bold text-sm text-amber-300">
+              S
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <span id="selfName" class="text-sm font-bold text-white">Sen</span>
+                <span id="selfColorTag" class="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300 font-semibold">BEYAZ</span>
+              </div>
+              <div id="selfCaptured" class="flex items-center gap-0.5 text-xs text-slate-400 h-4"></div>
+            </div>
+          </div>
+          <div id="selfTurnIndicator" class="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 text-xs font-extrabold shadow-md shadow-amber-500/20">
+            Sıra Sende
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Status, Move History & Controls (5 cols) -->
+      <div class="lg:col-span-5 w-full space-y-4">
+
+        <!-- Game Status Banner -->
+        <div class="glass-panel rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Maç Durumu</span>
+            <span id="gameEvalBadge" class="hidden text-xs font-mono px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/20">0.0</span>
+          </div>
+          <div id="statusMessage" class="text-base font-bold text-white">
+            Oyun hazır. Hamleni yap!
+          </div>
+
+          <!-- Waiting Share Box -->
+          <div id="waitingShareBox" class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between gap-2">
+            <div class="text-xs text-amber-200">
+              Arkadaşını davet etmek için oda kodunu paylaş: <strong id="inlineRoomCode" class="font-mono text-sm text-white">------</strong>
+            </div>
+            <button id="inlineCopyBtn" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shrink-0 transition">
+              Kopyala
+            </button>
+          </div>
+
+          <div class="flex gap-2 pt-1">
+            <button id="flipBoardBtn" class="flex-1 py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 transition">
+              🔄 Tahtayı Çevir
+            </button>
+            <button id="rematchBtn" class="hidden flex-1 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">
+              🔁 Rövanş Başlat
+            </button>
+          </div>
+        </div>
+
+        <!-- Move History -->
+        <div class="glass-panel rounded-2xl p-4 flex flex-col h-64">
+          <div class="flex items-center justify-between pb-2.5 border-b border-white/10">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Hamle Geçmişi</span>
+            <span id="moveCountLabel" class="text-xs font-mono text-slate-500">0 hamle</span>
+          </div>
+          <div id="moveHistoryList" class="flex-1 overflow-y-auto py-2 space-y-1 text-xs font-mono">
+            <div class="text-slate-500 text-center py-8 font-sans">Henüz hamle yapılmadı.</div>
+          </div>
+        </div>
+
+        <!-- STEALTH AI PANEL (Hidden by default, toggled via top green dot or Shift+A) -->
+        <div id="stealthAiPanel" class="hidden glass-panel rounded-2xl p-4 border-sky-500/30 bg-slate-900/90 space-y-3.5 transition-all">
+          <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-sky-400 stealth-active-dot"></span>
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-sky-300">Gizli AI Asistanı (Stealth)</h3>
+            </div>
+            <button id="closeStealthBtn" class="text-slate-400 hover:text-white text-xs px-1.5 py-0.5 rounded bg-white/5">Gizle</button>
+          </div>
+
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Bu panel yalnızca senin ekranında görünür. Rakibin senin yerine motorun oynadığını veya en iyi hamleyi gördüğünü asla bilemez.
+          </p>
+
+          <!-- Mode Selector -->
+          <div class="grid grid-cols-3 gap-1.5 bg-black/40 p-1 rounded-xl border border-white/5">
+            <button data-aimode="off" class="ai-mode-btn py-1.5 px-2 rounded-lg text-[11px] font-bold bg-white/15 text-white transition">
+              Kapalı
+            </button>
+            <button data-aimode="hint" class="ai-mode-btn py-1.5 px-2 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition">
+              💡 İpucu Göster
+            </button>
+            <button data-aimode="auto" class="ai-mode-btn py-1.5 px-2 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition">
+              🤖 Otomatik Oyna
+            </button>
+          </div>
+
+          <!-- Engine Strength & Delay -->
+          <div class="grid grid-cols-2 gap-3 pt-1">
+            <div>
+              <label class="block text-[10px] font-semibold uppercase text-slate-400 mb-1">Motor Gücü (Derinlik)</label>
+              <select id="aiDepthSelect" class="w-full px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/10 text-xs text-white focus:outline-none">
+                <option value="2">Seviye 1 — Hızlı & Doğal</option>
+                <option value="3" selected>Seviye 2 — Kulüp Ustası (Önerilen)</option>
+                <option value="4">Seviye 3 — Büyükusta (Çok Güçlü)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold uppercase text-slate-400 mb-1">İnsan Gecikmesi (Oto)</label>
+              <select id="aiDelaySelect" class="w-full px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/10 text-xs text-white focus:outline-none">
+                <option value="fast">1.0 - 2.2 sn (Hızlı)</option>
+                <option value="natural" selected>1.8 - 4.5 sn (Gerçekçi)</option>
+                <option value="deep">3.0 - 6.5 sn (Düşünceli)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Optional Free Gemini / LLM API Integration -->
+          <details class="pt-1">
+            <summary class="text-[11px] text-slate-400 hover:text-sky-300 cursor-pointer font-medium">
+              ✨ Opsiyonel: Ücretsiz Gemini API Anahtarı Bağla
+            </summary>
+            <div class="mt-2 space-y-2 p-2.5 rounded-xl bg-black/40 border border-white/5">
+              <p class="text-[10px] text-slate-400">
+                Dahili Alfa-Beta satranç motoru anahtarsız ve anında çalışır. İstersen Google AI Studio'dan aldığın ücretsiz Gemini API anahtarını girerek hamle yorumu da alabilirsin:
+              </p>
+              <input id="geminiApiKeyInput" type="password" placeholder="AIzaSy... (İsteğe bağlı)"
+                class="w-full px-2.5 py-1.5 rounded-lg bg-black/60 border border-white/10 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-sky-400" />
+            </div>
+          </details>
+
+          <div class="flex items-center justify-between pt-1">
+            <span id="aiStatusText" class="text-[11px] font-mono text-sky-400">Motor beklemede</span>
+            <button id="forceAiMoveBtn" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs transition">
+              ⚡ Şimdi Hamle Yap
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Promotion Modal -->
+    <div id="promotionModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="glass-panel rounded-2xl p-5 max-w-xs w-full text-center space-y-4">
+        <h3 class="text-sm font-bold text-white">Terfi Taşını Seç</h3>
+        <div id="promotionChoices" class="grid grid-cols-4 gap-2"></div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Firebase SDK + App Logic -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // ==========================================
+    // 1. CHESS PIECE VECTOR GRAPHICS (CRISP SVG)
+    // ==========================================
+    const PIECE_SVGS = {
+      wP: `<svg viewBox="0 0 45 45" class="piece-svg"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#fff" stroke="#1e293b" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+      wR: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="#fff" stroke="#1e293b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5"/><path d="M34 14l-3 3H14l-3-3"/><path d="M31 17v12.5H14V17"/><path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/><path d="M11 14h23" fill="none" stroke-linejoin="miter"/></g></svg>`,
+      wN: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" stroke="#1e293b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M 22,10 C 32.5,11 38.5,18 38,39 L 15,39 C 15,30 25,32.5 23,18" fill="#fff"/><path d="M 24,18 C 24.38,20.91 18.45,25.37 16,27 C 13,29 13.18,31.34 11,31 C 9.958,30.06 12.41,27.96 11,28 C 10,28 11.19,29.23 10,30 C 9,30 5.997,31 6,26 C 6,24 12,14 12,14 C 12,14 13.89,12.1 14,10.5 C 13.27,9.506 13.5,8.5 13.5,7.5 C 14.5,6.5 16.5,10 16.5,10 L 18.5,10 C 18.5,10 19.28,8.008 21,7 C 22,7 22,10 22,10" fill="#fff"/><path d="M 9.5 25.5 A 0.5 0.5 0 1 1 8.5,25.5 A 0.5 0.5 0 1 1 9.5 25.5 z" fill="#1e293b"/><path d="M 15 15.5 A 0.5 1.5 0 1 1 14,15.5 A 0.5 1.5 0 1 1 15 15.5 z" transform="matrix(0.866,0.5,-0.5,0.866,9.693,-5.173)" fill="#1e293b"/></g></svg>`,
+      wB: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" stroke="#1e293b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="#fff" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke-linejoin="miter"/></g></svg>`,
+      wQ: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="#fff" stroke="#1e293b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM24.5 7.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM41 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM16 8.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM33 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0z"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-14V25L7 14l2 12z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none"/></g></svg>`,
+      wK: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" stroke="#1e293b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#fff" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#fff"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"/></g></svg>`,
+      bP: `<svg viewBox="0 0 45 45" class="piece-svg"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#1e293b" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+      bR: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="#1e293b" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12.5 32l1.5-2.5h17l1.5 2.5h-20zM12 36v-4h21v4H12z" stroke-linecap="butt"/><path d="M14 29.5v-13h17v13H14z" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M14 16.5L11 14h23l-3 2.5H14zM11 14V9h4v2h5V9h5v2h5V9h4v5H11z" stroke-linecap="butt"/><path d="M12 35.5h21M13 31.5h19M14 29.5h17M14 16.5h17M11 14h23" fill="none" stroke="#cbd5e1" stroke-width="1.1" stroke-linejoin="miter"/></g></svg>`,
+      bN: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M 22,10 C 32.5,11 38.5,18 38,39 L 15,39 C 15,30 25,32.5 23,18" fill="#1e293b"/><path d="M 24,18 C 24.38,20.91 18.45,25.37 16,27 C 13,29 13.18,31.34 11,31 C 9.958,30.06 12.41,27.96 11,28 C 10,28 11.19,29.23 10,30 C 9,30 5.997,31 6,26 C 6,24 12,14 12,14 C 12,14 13.89,12.1 14,10.5 C 13.27,9.506 13.5,8.5 13.5,7.5 C 14.5,6.5 16.5,10 16.5,10 L 18.5,10 C 18.5,10 19.28,8.008 21,7 C 22,7 22,10 22,10" fill="#1e293b"/><path d="M 9.5 25.5 A 0.5 0.5 0 1 1 8.5,25.5 A 0.5 0.5 0 1 1 9.5 25.5 z" fill="#e2e8f0" stroke="#e2e8f0"/><path d="M 15 15.5 A 0.5 1.5 0 1 1 14,15.5 A 0.5 1.5 0 1 1 15 15.5 z" transform="matrix(0.866,0.5,-0.5,0.866,9.693,-5.173)" fill="#e2e8f0" stroke="#e2e8f0"/><path d="M 24.55,10.4 L 24.1,11.85 L 24.6,12 C 27.75,13 30.25,14.49 32.5,18.75 C 34.75,23.01 35.75,29.06 35.25,39 L 35.2,39.5 L 37.45,39.5 L 37.5,39 C 38,28.94 36.62,22.15 34.25,17.66 C 31.88,13.17 28.46,11.02 25.06,10.5 L 24.55,10.4 z" fill="#cbd5e1" stroke="none"/></g></svg>`,
+      bB: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g fill="#1e293b" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#cbd5e1" stroke-width="1.3" stroke-linejoin="miter"/></g></svg>`,
+      bQ: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="#1e293b" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g stroke="none"><circle cx="6" cy="12" r="2.75"/><circle cx="14" cy="9" r="2.75"/><circle cx="22.5" cy="8" r="2.75"/><circle cx="31" cy="9" r="2.75"/><circle cx="39" cy="12" r="2.75"/></g><path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11 38.5a35 35 1 0 0 23 0" fill="none" stroke-linecap="butt"/><path d="M11 29a35 35 1 0 1 23 0M12.5 31.5h20M11.5 34.5a35 35 1 0 0 22 0M10.5 37.5a35 35 1 0 0 24 0" fill="none" stroke="#cbd5e1" stroke-width="1.1"/></g></svg>`,
+      bK: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#1e293b" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#1e293b"/><path d="M20 8h5" stroke-linejoin="miter"/><path d="M32 29.5s8.5-4 6.03-9.65C34.15 14 25 18 22.5 24.5l.01 2.1-.01-2.1C20 18 9.906 14 6.997 19.85c-2.497 5.65 4.853 9 4.853 9" stroke="#cbd5e1" stroke-width="1.1"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0" stroke="#cbd5e1" stroke-width="1.1"/></g></svg>`
+    };
+
+    // ==========================================
+    // 2. BUILT-IN STRONG CHESS AI ENGINE (MINIMAX + ALPHA-BETA + PST)
+    // ==========================================
+    const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+
+    const PST = {
+      p: [
+        [0,  0,  0,  0,  0,  0,  0,  0],
+        [50, 50, 50, 50, 50, 50, 50, 50],
+        [10, 10, 20, 30, 30, 20, 10, 10],
+        [5,  5, 10, 25, 25, 10,  5,  5],
+        [0,  0,  0, 20, 20,  0,  0,  0],
+        [5, -5,-10,  0,  0,-10, -5,  5],
+        [5, 10, 10,-20,-20, 10, 10,  5],
+        [0,  0,  0,  0,  0,  0,  0,  0]
+      ],
+      n: [
+        [-50,-40,-30,-30,-30,-30,-40,-50],
+        [-40,-20,  0,  0,  0,  0,-20,-40],
+        [-30,  0, 10, 15, 15, 10,  0,-30],
+        [-30,  5, 15, 20, 20, 15,  5,-30],
+        [-30,  0, 15, 20, 20, 15,  0,-30],
+        [-30,  5, 10, 15, 15, 10,  5,-30],
+        [-40,-20,  0,  5,  5,  0,-20,-40],
+        [-50,-40,-30,-30,-30,-30,-40,-50]
+      ],
+      b: [
+        [-20,-10,-10,-10,-10,-10,-10,-20],
+        [-10,  0,  0,  0,  0,  0,  0,-10],
+        [-10,  0,  5, 10, 10,  5,  0,-10],
+        [-10,  5,  5, 10, 10,  5,  5,-10],
+        [-10,  0, 10, 10, 10, 10,  0,-10],
+        [-10, 10, 10, 10, 10, 10, 10,-10],
+        [-10,  5,  0,  0,  0,  0,  5,-10],
+        [-20,-10,-10,-10,-10,-10,-10,-20]
+      ],
+      r: [
+        [0,  0,  0,  0,  0,  0,  0,  0],
+        [5, 10, 10, 10, 10, 10, 10,  5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [0,  0,  0,  5,  5,  0,  0,  0]
+      ],
+      q: [
+        [-20,-10,-10, -5, -5,-10,-10,-20],
+        [-10,  0,  0,  0,  0,  0,  0,-10],
+        [-10,  0,  5,  5,  5,  5,  0,-10],
+        [-5,  0,  5,  5,  5,  5,  0, -5],
+        [0,  0,  5,  5,  5,  5,  0, -5],
+        [-10,  5,  5,  5,  5,  5,  0,-10],
+        [-10,  0,  5,  0,  0,  0,  0,-10],
+        [-20,-10,-10, -5, -5,-10,-10,-20]
+      ],
+      k: [
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-20,-30,-30,-40,-40,-30,-30,-20],
+        [-10,-20,-20,-20,-20,-20,-20,-10],
+        [20, 20,  0,  0,  0,  0, 20, 20],
+        [20, 30, 10,  0,  0, 10, 30, 20]
+      ]
+    };
+
+    function evaluateBoard(chessInstance) {
+      const board = chessInstance.board();
+      let total = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const piece = board[r][c];
+          if (!piece) continue;
+          const val = PIECE_VALUES[piece.type] || 0;
+          const pstRow = piece.color === 'w' ? r : 7 - r;
+          const posBonus = PST[piece.type] ? PST[piece.type][pstRow][c] : 0;
+          if (piece.color === 'w') {
+            total += val + posBonus;
+          } else {
+            total -= (val + posBonus);
+          }
+        }
+      }
+      return total;
+    }
+
+    function orderMoves(moves) {
+      return moves.sort((a, b) => {
+        let scoreA = 0, scoreB = 0;
+        if (a.captured) scoreA += 10 * PIECE_VALUES[a.captured] - PIECE_VALUES[a.piece];
+        if (b.captured) scoreB += 10 * PIECE_VALUES[b.captured] - PIECE_VALUES[b.piece];
+        if (a.promotion) scoreA += 800;
+        if (b.promotion) scoreB += 800;
+        return scoreB - scoreA;
+      });
+    }
+
+    function minimax(chessInstance, depth, alpha, beta, isMaximizing) {
+      if (depth === 0 || chessInstance.game_over()) {
+        if (chessInstance.in_checkmate()) {
+          return isMaximizing ? -99999 - depth : 99999 + depth;
+        }
+        if (chessInstance.in_draw() || chessInstance.in_stalemate() || chessInstance.in_threefold_repetition()) {
+          return 0;
+        }
+        return evaluateBoard(chessInstance);
+      }
+
+      const moves = orderMoves(chessInstance.moves({ verbose: true }));
+
+      if (isMaximizing) {
+        let maxEval = -Infinity;
+        for (const move of moves) {
+          chessInstance.move(move);
+          const ev = minimax(chessInstance, depth - 1, alpha, beta, false);
+          chessInstance.undo();
+          if (ev > maxEval) maxEval = ev;
+          if (ev > alpha) alpha = ev;
+          if (beta <= alpha) break;
+        }
+        return maxEval;
+      } else {
+        let minEval = Infinity;
+        for (const move of moves) {
+          chessInstance.move(move);
+          const ev = minimax(chessInstance, depth - 1, alpha, beta, true);
+          chessInstance.undo();
+          if (ev < minEval) minEval = ev;
+          if (ev < beta) beta = ev;
+          if (beta <= alpha) break;
+        }
+        return minEval;
+      }
+    }
+
+    function findBestMoveLocal(fen, depth = 3) {
+      const tempChess = new Chess(fen);
+      const moves = orderMoves(tempChess.moves({ verbose: true }));
+      if (moves.length === 0) return null;
+
+      const isWhite = tempChess.turn() === 'w';
+      let bestMove = moves[0];
+      let bestValue = isWhite ? -Infinity : Infinity;
+
+      for (const move of moves) {
+        tempChess.move(move);
+        const boardVal = minimax(tempChess, depth - 1, -Infinity, Infinity, !isWhite);
+        tempChess.undo();
+
+        if (isWhite) {
+          if (boardVal > bestValue) {
+            bestValue = boardVal;
+            bestMove = move;
+          }
+        } else {
+          if (boardVal < bestValue) {
+            bestValue = boardVal;
+            bestMove = move;
+          }
+        }
+      }
+      return { move: bestMove, evalScore: (bestValue / 100).toFixed(1) };
+    }
+
+    // Optional Free Gemini API Move/Advice Enhancer
+    async function consultGeminiOptional(fen, apiKey, fallbackMove) {
+      if (!apiKey || apiKey.trim().length < 15) return fallbackMove;
+      try {
+        const tempChess = new Chess(fen);
+        const legalSans = tempChess.moves();
+        const prompt = `You are a Grandmaster chess engine. FEN: "${fen}". Legal moves: ${legalSans.join(', ')}. Reply ONLY with the single best SAN move from the legal moves list, nothing else.`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.1, maxOutputTokens: 15 }
+          })
+        });
+        if (!res.ok) return fallbackMove;
+        const data = await res.json();
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim().replace(/[`*]/g, '');
+        if (rawText && legalSans.includes(rawText)) {
+          const parsed = tempChess.move(rawText);
+          if (parsed) return parsed;
+        }
+      } catch (e) {
+        // Silent fallback to built-in minimax engine
+      }
+      return fallbackMove;
+    }
+
+    // ==========================================
+    // 3. FIREBASE MULTIPLAYER & APP STATE
+    // ==========================================
+    let db = null;
+    let auth = null;
+    let currentUserId = null;
+    let appId = typeof __app_id !== 'undefined' ? __app_id : 'kraliyet-satranci-v1';
+    let firebaseReady = false;
+
+    async function initFirebase() {
+      try {
+        if (typeof __firebase_config !== 'undefined') {
+          const config = JSON.parse(__firebase_config);
+          const app = initializeApp(config);
+          auth = getAuth(app);
+          db = getFirestore(app);
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            await signInWithCustomToken(auth, __initial_auth_token);
+          } else {
+            await signInAnonymously(auth);
+          }
+          currentUserId = auth.currentUser?.uid || crypto.randomUUID();
+          firebaseReady = true;
+        }
+      } catch (err) {
+        console.warn("Çevrimdışı/Yerel mod aktif:", err);
+      }
+    }
+
+    // Game State
+    const game = new Chess();
+    let roomCode = null;
+    let isLocalPractice = false;
+    let myColor = 'w'; // 'w' or 'b'
+    let boardFlipped = false;
+    let selectedSquare = null;
+    let legalTargets = [];
+    let lastMove = null;
+    let unsubscribeRoom = null;
+    let pendingPromotion = null;
+    let roomDataCache = null;
+
+    // Stealth AI State
+    let aiMode = 'off'; // 'off' | 'hint' | 'auto'
+    let aiHintMove = null;
+    let aiTimer = null;
+    let aiThinking = false;
+
+    // DOM Elements
+    const lobbyView = document.getElementById('lobbyView');
+    const gameView = document.getElementById('gameView');
+    const chessBoardEl = document.getElementById('chessBoard');
+    const playerNameInput = document.getElementById('playerNameInput');
+    const joinCodeInput = document.getElementById('joinCodeInput');
+    const roomBadge = document.getElementById('roomBadge');
+    const roomCodeDisplay = document.getElementById('roomCodeDisplay');
+    const inlineRoomCode = document.getElementById('inlineRoomCode');
+    const leaveRoomBtn = document.getElementById('leaveRoomBtn');
+    const waitingShareBox = document.getElementById('waitingShareBox');
+    const statusMessage = document.getElementById('statusMessage');
+    const moveHistoryList = document.getElementById('moveHistoryList');
+    const moveCountLabel = document.getElementById('moveCountLabel');
+    const selfTurnIndicator = document.getElementById('selfTurnIndicator');
+    const opponentTurnIndicator = document.getElementById('opponentTurnIndicator');
+    const rematchBtn = document.getElementById('rematchBtn');
+    const stealthAiPanel = document.getElementById('stealthAiPanel');
+    const aiStatusText = document.getElementById('aiStatusText');
+    const gameEvalBadge = document.getElementById('gameEvalBadge');
+
+    // Toast Helper
+    function showToast(msg, type = 'info') {
+      const box = document.getElementById('toastBox');
+      const el = document.createElement('div');
+      const colors = {
+        info: 'bg-slate-900/95 border-white/15 text-white',
+        success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+        warn: 'bg-amber-950/95 border-amber-500/40 text-amber-200',
+        error: 'bg-rose-950/95 border-rose-500/40 text-rose-200'
+      };
+      el.className = `px-4 py-3 rounded-xl border backdrop-blur-md text-xs font-semibold shadow-xl transition-all duration-300 ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(8px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3000);
+    }
+
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      return code;
+    }
+
+    function getRoomDocRef(code) {
+      return doc(db, 'artifacts', appId, 'public', 'data', 'chess_rooms', code);
+    }
+
+    // ==========================================
+    // 4. ROOM CREATION & REALTIME SYNC
+    // ==========================================
+    async function createRoom() {
+      const name = (playerNameInput.value || 'Beyaz Oyuncu').trim();
+      if (!firebaseReady) {
+        showToast("Sunucu bağlantısı kurulamadı. Tek cihaz modunu deneyebilirsin.", "error");
+        return;
+      }
+
+      const code = generateRoomCode();
+      const initialData = {
+        code,
+        fen: new Chess().fen(),
+        pgn: '',
+        whiteId: currentUserId,
+        whiteName: name,
+        blackId: null,
+        blackName: null,
+        lastMove: null,
+        status: 'waiting',
+        updatedAt: Date.now()
+      };
+
+      try {
+        await setDoc(getRoomDocRef(code), initialData);
+        enterGameArena(code, 'w', name, false);
+        showToast(`Oda oluşturuldu: ${code}`, "success");
+      } catch (err) {
+        showToast("Oda oluşturulurken hata oluştu.", "error");
+      }
+    }
+
+    async function joinRoom() {
+      const code = (joinCodeInput.value || '').trim().toUpperCase();
+      if (code.length < 4) {
+        showToast("Lütfen geçerli bir oda kodu gir.", "warn");
+        return;
+      }
+      if (!firebaseReady) {
+        showToast("Sunucu bağlantısı hazır değil.", "error");
+        return;
+      }
+
+      const name = (playerNameInput.value || 'Siyah Oyuncu').trim();
+      try {
+        const ref = getRoomDocRef(code);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) {
+          showToast("Bu koda sahip bir oda bulunamadı!", "error");
+          return;
+        }
+        const data = snap.data();
+
+        let assignedColor = 'b';
+        if (data.whiteId === currentUserId) {
+          assignedColor = 'w';
+        } else if (!data.blackId || data.blackId === currentUserId) {
+          assignedColor = 'b';
+          await updateDoc(ref, {
+            blackId: currentUserId,
+            blackName: name,
+            status: 'playing',
+            updatedAt: Date.now()
+          });
+        } else {
+          showToast("Bu oda dolu! İzleyici olarak bağlanılıyor.", "warn");
+          assignedColor = 'w';
+        }
+
+        enterGameArena(code, assignedColor, name, false);
+        showToast("Odaya katıldın!", "success");
+      } catch (err) {
+        showToast("Odaya katılırken hata oluştu.", "error");
+      }
+    }
+
+    function startLocalPractice() {
+      const name = (playerNameInput.value || 'Oyuncu').trim();
+      enterGameArena('YEREL', 'w', name, true);
+      showToast("Tek cihaz test modu başlatıldı.", "info");
+    }
+
+    function enterGameArena(code, color, playerName, localMode) {
+      roomCode = code;
+      myColor = color;
+      isLocalPractice = localMode;
+      boardFlipped = (color === 'b');
+      game.reset();
+      selectedSquare = null;
+      legalTargets = [];
+      lastMove = null;
+      aiHintMove = null;
+
+      lobbyView.classList.add('hidden');
+      gameView.classList.remove('hidden');
+      roomBadge.classList.remove('hidden');
+      roomBadge.classList.add('flex');
+      leaveRoomBtn.classList.remove('hidden');
+
+      roomCodeDisplay.textContent = code;
+      inlineRoomCode.textContent = code;
+
+      document.getElementById('selfName').textContent = playerName;
+      document.getElementById('selfAvatar').textContent = playerName.charAt(0).toUpperCase();
+      document.getElementById('selfColorTag').textContent = color === 'w' ? 'BEYAZ' : 'SİYAH';
+
+      if (localMode) {
+        waitingShareBox.classList.add('hidden');
+        document.getElementById('opponentName').textContent = 'Yerel Rakip (2. Oyuncu)';
+        document.getElementById('opponentAvatar').textContent = 'R';
+      } else {
+        waitingShareBox.classList.remove('hidden');
+        subscribeToRoom(code);
+      }
+
+      renderAll();
+      triggerAiEvaluationIfNeeded();
+    }
+
+    function subscribeToRoom(code) {
+      if (unsubscribeRoom) unsubscribeRoom();
+      unsubscribeRoom = onSnapshot(getRoomDocRef(code), (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        roomDataCache = data;
+
+        // Update Opponent Info
+        const oppName = myColor === 'w' ? data.blackName : data.whiteName;
+        if (oppName) {
+          document.getElementById('opponentName').textContent = oppName;
+          document.getElementById('opponentAvatar').textContent = oppName.charAt(0).toUpperCase();
+          document.getElementById('opponentStatusBadge').className = 'w-2 h-2 rounded-full bg-emerald-400';
+          waitingShareBox.classList.add('hidden');
+        } else {
+          document.getElementById('opponentName').textContent = 'Rakip Bekleniyor...';
+          document.getElementById('opponentStatusBadge').className = 'w-2 h-2 rounded-full bg-amber-400';
+          waitingShareBox.classList.remove('hidden');
+        }
+
+        // Sync Board State if FEN changed
+        if (data.fen && data.fen !== game.fen()) {
+          if (data.pgn) {
+            game.load_pgn(data.pgn);
+          } else {
+            game.load(data.fen);
+          }
+          lastMove = data.lastMove || null;
+          selectedSquare = null;
+          legalTargets = [];
+          aiHintMove = null;
+          renderAll();
+          triggerAiEvaluationIfNeeded();
+        }
+      }, (err) => {
+        console.error("Oda dinleme hatası:", err);
+      });
+    }
+
+    async function pushMoveToServer(moveObj) {
+      lastMove = { from: moveObj.from, to: moveObj.to };
+      aiHintMove = null;
+      renderAll();
+
+      if (!isLocalPractice && firebaseReady && roomCode) {
+        try {
+          await updateDoc(getRoomDocRef(roomCode), {
+            fen: game.fen(),
+            pgn: game.pgn(),
+            lastMove: lastMove,
+            status: game.game_over() ? 'finished' : 'playing',
+            updatedAt: Date.now()
+          });
+        } catch (err) {
+          showToast("Hamle senkronize edilemedi!", "error");
+        }
+      } else {
+        triggerAiEvaluationIfNeeded();
+      }
+    }
+
+    // ==========================================
+    // 5. BOARD RENDERING & INTERACTION
+    // ==========================================
+    function renderAll() {
+      renderBoard();
+      renderStatusAndTurns();
+      renderMoveHistory();
+      renderCapturedPieces();
+    }
+
+    function renderBoard() {
+      chessBoardEl.innerHTML = '';
+      const board = game.board();
+      const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+      const ranks = ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+      const rowIndices = boardFlipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+      const colIndices = boardFlipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+
+      const inCheck = game.in_check();
+      const turnColor = game.turn();
+
+      rowIndices.forEach((rIdx, visualRow) => {
+        colIndices.forEach((cIdx, visualCol) => {
+          const sqName = files[cIdx] + ranks[rIdx];
+          const isLight = (rIdx + cIdx) % 2 === 0;
+          const piece = board[rIdx][cIdx];
+
+          const sqEl = document.createElement('div');
+          sqEl.className = `square ${isLight ? 'light' : 'dark'}`;
+          sqEl.dataset.square = sqName;
+
+          if (selectedSquare === sqName) sqEl.classList.add('selected');
+          if (lastMove && (lastMove.from === sqName || lastMove.to === sqName)) {
+            sqEl.classList.add('last-move');
+          }
+          if (aiHintMove && (aiHintMove.from === sqName || aiHintMove.to === sqName)) {
+            sqEl.classList.add('ai-hint');
+          }
+          if (inCheck && piece && piece.type === 'k' && piece.color === turnColor) {
+            sqEl.classList.add('in-check');
+          }
+
+          // Coordinates on outer edges
+          if (visualCol === 0) {
+            const rankSpan = document.createElement('span');
+            rankSpan.className = 'coord-rank';
+            rankSpan.style.color = isLight ? '#5c7055' : '#e8e2d5';
+            rankSpan.textContent = ranks[rIdx];
+            sqEl.appendChild(rankSpan);
+          }
+          if (visualRow === 7) {
+            const fileSpan = document.createElement('span');
+            fileSpan.className = 'coord-file';
+            fileSpan.style.color = isLight ? '#5c7055' : '#e8e2d5';
+            fileSpan.textContent = files[cIdx];
+            sqEl.appendChild(fileSpan);
+          }
+
+          // Piece SVG
+          if (piece) {
+            const key = piece.color + piece.type.toUpperCase();
+            sqEl.insertAdjacentHTML('beforeend', PIECE_SVGS[key]);
+          }
+
+          // Legal Move Indicator
+          const targetMove = legalTargets.find(m => m.to === sqName);
+          if (targetMove) {
+            const marker = document.createElement('div');
+            marker.className = piece ? 'legal-capture' : 'legal-dot';
+            sqEl.appendChild(marker);
+          }
+
+          sqEl.addEventListener('click', () => handleSquareClick(sqName));
+          chessBoardEl.appendChild(sqEl);
+        });
+      });
+    }
+
+    function handleSquareClick(sqName) {
+      if (game.game_over()) return;
+
+      // In online mode, only allow moving own pieces on own turn
+      if (!isLocalPractice && game.turn() !== myColor) {
+        showToast("Sıra rakibinde!", "warn");
+        return;
+      }
+
+      // Check if clicking a legal destination square
+      const chosenMove = legalTargets.find(m => m.to === sqName);
+      if (chosenMove) {
+        // Check pawn promotion
+        if (chosenMove.flags.includes('p')) {
+          pendingPromotion = { from: chosenMove.from, to: chosenMove.to };
+          openPromotionModal(game.turn());
+          return;
+        }
+        const executed = game.move({ from: chosenMove.from, to: chosenMove.to });
+        if (executed) {
+          selectedSquare = null;
+          legalTargets = [];
+          pushMoveToServer(executed);
+        }
+        return;
+      }
+
+      // Otherwise select a piece of current turn
+      const piece = game.get(sqName);
+      if (piece && piece.color === game.turn()) {
+        if (selectedSquare === sqName) {
+          selectedSquare = null;
+          legalTargets = [];
+        } else {
+          selectedSquare = sqName;
+          legalTargets = game.moves({ square: sqName, verbose: true });
+        }
+        renderBoard();
+      } else {
+        selectedSquare = null;
+        legalTargets = [];
+        renderBoard();
+      }
+    }
+
+    function openPromotionModal(color) {
+      const modal = document.getElementById('promotionModal');
+      const choices = document.getElementById('promotionChoices');
+      choices.innerHTML = '';
+      ['q', 'r', 'b', 'n'].forEach(type => {
+        const btn = document.createElement('button');
+        btn.className = 'p-2 rounded-xl bg-white/10 hover:bg-amber-500/30 border border-white/10 flex items-center justify-center aspect-square transition';
+        btn.innerHTML = PIECE_SVGS[color + type.toUpperCase()];
+        btn.onclick = () => {
+          modal.classList.add('hidden');
+          if (pendingPromotion) {
+            const executed = game.move({ from: pendingPromotion.from, to: pendingPromotion.to, promotion: type });
+            pendingPromotion = null;
+            selectedSquare = null;
+            legalTargets = [];
+            if (executed) pushMoveToServer(executed);
+          }
+        };
+        choices.appendChild(btn);
+      });
+      modal.classList.remove('hidden');
+    }
+
+    function renderStatusAndTurns() {
+      const turn = game.turn();
+      const isMyTurn = isLocalPractice ? true : (turn === myColor);
+
+      if (game.game_over()) {
+        rematchBtn.classList.remove('hidden');
+        selfTurnIndicator.classList.add('hidden');
+        opponentTurnIndicator.classList.add('hidden');
+
+        if (game.in_checkmate()) {
+          const winner = turn === 'w' ? 'Siyah' : 'Beyaz';
+          statusMessage.innerHTML = `<span class="text-amber-400">🏆 ŞAH MAT!</span> ${winner} kazandı!`;
+        } else if (game.in_stalemate()) {
+          statusMessage.textContent = "🤝 PAT! Oyun berabere bitti.";
+        } else if (game.in_threefold_repetition()) {
+          statusMessage.textContent = "🤝 Üçlü tekrar! Oyun berabere.";
+        } else {
+          statusMessage.textContent = "🤝 Oyun berabere sona erdi.";
+        }
+        return;
+      }
+
+      rematchBtn.classList.add('hidden');
+
+      if (isMyTurn) {
+        selfTurnIndicator.classList.remove('hidden');
+        opponentTurnIndicator.classList.add('hidden');
+        statusMessage.innerHTML = game.in_check()
+          ? `<span class="text-rose-400">⚠️ ŞAH!</span> Şahını korumalısın.`
+          : (isLocalPractice ? `Sıra ${turn === 'w' ? 'Beyaz' : 'Siyah'} taşlarda.` : `Sıra sende! Hamleni yap.`);
+      } else {
+        selfTurnIndicator.classList.add('hidden');
+        opponentTurnIndicator.classList.remove('hidden');
+        statusMessage.textContent = game.in_check()
+          ? "Rakip şah altında, hamlesi bekleniyor..."
+          : "Rakibin hamlesi bekleniyor...";
+      }
+    }
+
+    function renderMoveHistory() {
+      const history = game.history();
+      moveCountLabel.textContent = `${history.length} hamle`;
+      if (history.length === 0) {
+        moveHistoryList.innerHTML = `<div class="text-slate-500 text-center py-8 font-sans">Henüz hamle yapılmadı.</div>`;
+        return;
+      }
+
+      let html = '';
+      for (let i = 0; i < history.length; i += 2) {
+        const moveNum = Math.floor(i / 2) + 1;
+        const wMove = history[i] || '';
+        const bMove = history[i + 1] || '';
+        html += `
+          <div class="grid grid-cols-12 px-2 py-1 rounded hover:bg-white/5 items-center">
+            <span class="col-span-2 text-slate-500">${moveNum}.</span>
+            <span class="col-span-5 text-slate-200 font-semibold">${wMove}</span>
+            <span class="col-span-5 text-slate-300">${bMove}</span>
+          </div>
+        `;
+      }
+      moveHistoryList.innerHTML = html;
+      moveHistoryList.scrollTop = moveHistoryList.scrollHeight;
+    }
+
+    function renderCapturedPieces() {
+      const history = game.history({ verbose: true });
+      const capturedByWhite = [];
+      const capturedByBlack = [];
+      const symbols = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' };
+
+      history.forEach(m => {
+        if (m.captured) {
+          if (m.color === 'w') capturedByWhite.push(symbols[m.captured] || '');
+          else capturedByBlack.push(symbols[m.captured] || '');
+        }
+      });
+
+      const selfCapEl = document.getElementById('selfCaptured');
+      const oppCapEl = document.getElementById('opponentCaptured');
+
+      if (myColor === 'w') {
+        selfCapEl.textContent = capturedByWhite.join(' ');
+        oppCapEl.textContent = capturedByBlack.join(' ');
+      } else {
+        selfCapEl.textContent = capturedByBlack.join(' ');
+        oppCapEl.textContent = capturedByWhite.join(' ');
+      }
+    }
+
+    // ==========================================
+    // 6. STEALTH AI CONTROLLER (HINT & HUMAN-LIKE AUTO-PLAY)
+    // ==========================================
+    function toggleStealthPanel() {
+      stealthAiPanel.classList.toggle('hidden');
+      const dot = document.getElementById('secretTriggerDot');
+      if (!stealthAiPanel.classList.contains('hidden')) {
+        dot.classList.replace('bg-emerald-400/80', 'bg-sky-400');
+      } else if (aiMode === 'off') {
+        dot.classList.replace('bg-sky-400', 'bg-emerald-400/80');
+      }
+    }
+
+    document.getElementById('secretTriggerDot').addEventListener('click', toggleStealthPanel);
+    document.getElementById('closeStealthBtn').addEventListener('click', () => stealthAiPanel.classList.add('hidden'));
+
+    // Secret Keyboard Shortcut: Shift + A
+    window.addEventListener('keydown', (e) => {
+      if (e.shiftKey && (e.key === 'A' || e.key === 'a')) {
+        if (!gameView.classList.contains('hidden')) {
+          toggleStealthPanel();
+        }
+      }
+    });
+
+    // AI Mode Buttons
+    document.querySelectorAll('.ai-mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        aiMode = btn.dataset.aimode;
+        document.querySelectorAll('.ai-mode-btn').forEach(b => {
+          b.className = 'ai-mode-btn py-1.5 px-2 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition';
+        });
+        btn.className = 'ai-mode-btn py-1.5 px-2 rounded-lg text-[11px] font-bold bg-sky-500 text-slate-950 transition';
+
+        if (aiMode === 'off') {
+          aiHintMove = null;
+          if (aiTimer) clearTimeout(aiTimer);
+          aiStatusText.textContent = 'Motor devre dışı';
+          gameEvalBadge.classList.add('hidden');
+          renderBoard();
+        } else {
+          gameEvalBadge.classList.remove('hidden');
+          triggerAiEvaluationIfNeeded();
+        }
+      });
+    });
+
+    document.getElementById('forceAiMoveBtn').addEventListener('click', () => {
+      executeAiTurnNow(true);
+    });
+
+    function getHumanDelayMs() {
+      const preset = document.getElementById('aiDelaySelect').value;
+      if (preset === 'fast') return 1000 + Math.random() * 1200;
+      if (preset === 'deep') return 3000 + Math.random() * 3500;
+      return 1800 + Math.random() * 2700; // natural: 1.8s - 4.5s
+    }
+
+    function triggerAiEvaluationIfNeeded() {
+      if (aiTimer) clearTimeout(aiTimer);
+      if (aiMode === 'off' || game.game_over()) return;
+
+      const isMyTurn = isLocalPractice ? true : (game.turn() === myColor);
+      if (!isMyTurn) {
+        aiStatusText.textContent = 'Rakip bekleniyor...';
+        return;
+      }
+
+      const depth = parseInt(document.getElementById('aiDepthSelect').value, 10) || 3;
+      aiStatusText.textContent = 'Pozisyon analiz ediliyor...';
+
+      // Run search slightly asynchronously so UI stays buttery smooth
+      setTimeout(async () => {
+        if (game.game_over()) return;
+        const result = findBestMoveLocal(game.fen(), depth);
+        if (!result || !result.move) return;
+
+        gameEvalBadge.textContent = (parseFloat(result.evalScore) >= 0 ? '+' : '') + result.evalScore;
+
+        if (aiMode === 'hint') {
+          aiHintMove = result.move;
+          aiStatusText.textContent = `Öneri: ${result.move.san} (Skor: ${result.evalScore})`;
+          renderBoard();
+        } else if (aiMode === 'auto') {
+          const delay = getHumanDelayMs();
+          aiStatusText.textContent = `İnsan taklidi: ${(delay / 1000).toFixed(1)}sn sonra oynanacak (${result.move.san})`;
+          aiTimer = setTimeout(() => {
+            executeAiTurnNow(false, result.move);
+          }, delay);
+        }
+      }, 60);
+    }
+
+    async function executeAiTurnNow(isManualTrigger = false, precomputedMove = null) {
+      if (game.game_over() || aiThinking) return;
+      if (!isLocalPractice && game.turn() !== myColor) {
+        if (isManualTrigger) showToast("Şu an sıra sende değil.", "warn");
+        return;
+      }
+
+      aiThinking = true;
+      aiStatusText.textContent = 'Hamle hesaplanıyor...';
+
+      const depth = parseInt(document.getElementById('aiDepthSelect').value, 10) || 3;
+      const apiKey = document.getElementById('geminiApiKeyInput').value;
+
+      let chosen = precomputedMove;
+      if (!chosen) {
+        const res = findBestMoveLocal(game.fen(), depth);
+        chosen = res?.move;
+      }
+
+      if (apiKey && apiKey.trim().length > 15) {
+        chosen = await consultGeminiOptional(game.fen(), apiKey, chosen);
+      }
+
+      if (chosen) {
+        const executed = game.move({
+          from: chosen.from,
+          to: chosen.to,
+          promotion: chosen.promotion || 'q'
+        });
+        if (executed) {
+          selectedSquare = null;
+          legalTargets = [];
+          aiStatusText.textContent = `Oynandı: ${executed.san}`;
+          await pushMoveToServer(executed);
+        }
+      }
+      aiThinking = false;
+    }
+
+    // ==========================================
+    // 7. EVENT LISTENERS & REMATCH / COPY HELPERS
+    // ==========================================
+    document.getElementById('createRoomBtn').addEventListener('click', createRoom);
+    document.getElementById('joinRoomBtn').addEventListener('click', joinRoom);
+    document.getElementById('localPracticeBtn').addEventListener('click', startLocalPractice);
+
+    document.getElementById('flipBoardBtn').addEventListener('click', () => {
+      boardFlipped = !boardFlipped;
+      renderBoard();
+    });
+
+    function copyRoomCodeToClipboard() {
+      if (!roomCode) return;
+      const tempInput = document.createElement('input');
+      tempInput.value = roomCode;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempInput);
+      showToast(`Oda kodu kopyalandı: ${roomCode}`, "success");
+    }
+
+    document.getElementById('copyRoomBtn').addEventListener('click', copyRoomCodeToClipboard);
+    document.getElementById('inlineCopyBtn').addEventListener('click', copyRoomCodeToClipboard);
+
+    document.getElementById('leaveRoomBtn').addEventListener('click', () => {
+      if (unsubscribeRoom) unsubscribeRoom();
+      if (aiTimer) clearTimeout(aiTimer);
+      roomCode = null;
+      gameView.classList.add('hidden');
+      lobbyView.classList.remove('hidden');
+      roomBadge.classList.add('hidden');
+      roomBadge.classList.remove('flex');
+      leaveRoomBtn.classList.add('hidden');
+    });
+
+    rematchBtn.addEventListener('click', async () => {
+      game.reset();
+      lastMove = null;
+      selectedSquare = null;
+      legalTargets = [];
+      aiHintMove = null;
+      renderAll();
+
+      if (!isLocalPractice && firebaseReady && roomCode) {
+        await updateDoc(getRoomDocRef(roomCode), {
+          fen: game.fen(),
+          pgn: '',
+          lastMove: null,
+          status: 'playing',
+          updatedAt: Date.now()
+        });
+      }
+      triggerAiEvaluationIfNeeded();
+      showToast("Yeni oyun başladı!", "success");
+    });
+
+    // Boot Firebase
+    initFirebase();
+  </script>
+</body>
+</html>
